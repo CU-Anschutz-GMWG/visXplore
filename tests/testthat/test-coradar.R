@@ -240,6 +240,36 @@ test_that("plot.visx_coradar highlight validates variable names", {
   expect_error(plot(cr, highlight = "nope"), "not on the plot")
 })
 
+test_that("the archetype legend defaults to the top right", {
+  cr <- coradar(mtcars, vars = c("mpg", "disp", "hp", "wt"), groups = "am")
+  p <- plot(cr)
+  expect_identical(p$theme$legend.position, "top")
+  expect_identical(p$theme$legend.justification.top, "right")
+  expect_no_error(ggplot2::ggplotGrob(p))
+  expect_identical(plot(cr, legend_position = "right")$theme$legend.position, "right")
+  expect_identical(plot(cr, legend = FALSE)$theme$legend.position, "none")
+  expect_error(plot(cr, legend_position = "middle"))
+  # no groups -> no legend, whatever the position
+  cr1 <- coradar(mtcars, vars = c("mpg", "disp", "hp", "wt"))
+  expect_identical(plot(cr1)$theme$legend.position, "none")
+})
+
+test_that("plot margins make room for long axis labels", {
+  df <- data.frame(`a very long variable name indeed` = mtcars$mpg,
+                   b = mtcars$disp, c = mtcars$hp, d = mtcars$wt,
+                   check.names = FALSE)
+  short <- coradar(mtcars, vars = c("mpg", "disp", "hp", "wt"))
+  long  <- coradar(df)
+  m_short <- as.numeric(plot(short)$theme$plot.margin)
+  m_long  <- as.numeric(plot(long)$theme$plot.margin)
+  expect_gt(sum(m_long), sum(m_short))
+  # labels extend outward: left-aligned on the right side, right-aligned on the left
+  built <- ggplot2::ggplot_build(plot(long))
+  txt <- built$data[[which(vapply(built$data, \(l) "label" %in% names(l), logical(1)))[1]]]
+  expect_true(all(txt$hjust[txt$x > 0.3] == 0))
+  expect_true(all(txt$hjust[txt$x < -0.3] == 1))
+})
+
 test_that("plots build without errors", {
   cr <- coradar(mtcars, vars = c("mpg", "disp", "hp", "wt"), groups = "am")
   expect_no_error(ggplot2::ggplot_build(plot(cr, individuals = 1)))

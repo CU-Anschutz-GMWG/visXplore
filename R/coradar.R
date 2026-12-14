@@ -546,6 +546,11 @@ print.visx_coradar <- function(x, ...) {
 #'  \code{extent = "quantile"} (default 10th and 90th percentiles)
 #' @param label_size size of the axis labels (default 4)
 #' @param legend if TRUE, show the archetype legend when groups are present
+#' @param legend_position where to put the archetype legend:
+#'  \code{"topright"} (default; above the radar, right-aligned, so long
+#'  archetype labels never squeeze the radar or collide with axis labels), or
+#'  any \code{ggplot2} legend position (\code{"right"}, \code{"left"},
+#'  \code{"top"}, \code{"bottom"})
 #' @param ... additional arguments (ignored)
 #'
 #' @return a ggplot object, invisibly
@@ -576,8 +581,11 @@ plot.visx_coradar <- function(x, sd_band = TRUE, band_width = 1,
                               imputed = NULL, imputed_rows = NULL,
                               extent = c("range", "quantile"),
                               probs = c(0.1, 0.9),
-                              label_size = 4, legend = TRUE, ...) {
+                              label_size = 4, legend = TRUE,
+                              legend_position = c("topright", "right", "left",
+                                                  "top", "bottom"), ...) {
   extent <- match.arg(extent)
+  legend_position <- match.arg(legend_position)
   theta <- x$positions
   vars <- names(theta)
   has_groups <- !is.null(x$groups)
@@ -595,10 +603,15 @@ plot.visx_coradar <- function(x, sd_band = TRUE, band_width = 1,
   circles <- do.call(rbind, lapply(c(0.25, 0.5, 0.75, 1), function(r) {
     data.frame(id = r, x = r * cos(circ_theta), y = r * sin(circ_theta))
   }))
+  # axis labels sit just outside the unit circle and extend outward from it:
+  # left-aligned on the right side, right-aligned on the left, centred near
+  # the vertical, so a long label never runs back across the radar
   axes <- data.frame(
     variable = vars,
     xend = cos(theta), yend = sin(theta),
-    lx = 1.12 * cos(theta), ly = 1.12 * sin(theta),
+    lx = 1.08 * cos(theta), ly = 1.08 * sin(theta),
+    hjust = ifelse(cos(theta) > 0.2, 0, ifelse(cos(theta) < -0.2, 1, 0.5)),
+    vjust = ifelse(sin(theta) > 0.2, 0, ifelse(sin(theta) < -0.2, 1, 0.5)),
     emphasized = if (is.null(highlight)) TRUE else vars %in% highlight
   )
 
@@ -684,20 +697,66 @@ plot.visx_coradar <- function(x, sd_band = TRUE, band_width = 1,
   }
 
   legend_name <- if (!is.null(x$group_var)) x$group_var else "Archetype"
+  show_legend <- legend && has_groups
+  margins <- label_margins(axes, label_size)
+  legend_theme <- if (!show_legend) {
+    theme(legend.position = "none")
+  } else if (legend_position == "topright") {
+    # With coord_equal, ggplot2 right-aligns a top legend to the panel, but
+    # the axis labels live in the plot margin beyond it; a negative right box
+    # margin carries the legend over that margin so its right edge lines up
+    # with the right edge of the figure
+    theme(legend.position = "top", legend.justification.top = "right",
+          legend.direction = "vertical",
+          legend.box.margin = margin(0, -attr(margins, "right_pt"), 0, 0, "pt"))
+  } else {
+    theme(legend.position = legend_position)
+  }
   p <- p +
     geom_text(data = axes,
               aes(x = lx, y = ly, label = variable),
+              hjust = axes$hjust, vjust = axes$vjust,
               color = ifelse(axes$emphasized, "black", "grey70"),
               fontface = ifelse(axes$emphasized, "bold", "plain"),
               size = label_size) +
+    # keep the label anchors inside the panel
+    geom_blank(data = axes, aes(x = lx, y = ly)) +
     scale_color_discrete(name = legend_name) +
     scale_fill_discrete(name = legend_name) +
     coord_equal(clip = "off") +
     theme_void() +
-    theme(legend.position = if (legend && has_groups) "right" else "none")
+    theme(plot.margin = margins) +
+    legend_theme
 
   print(p)
   invisible(p)
+}
+
+
+#' Plot margins that make room for the axis labels
+#'
+#' Labels are drawn outside the panel (\code{clip = "off"}), so without a
+#' margin long labels run off the edge of the figure. Each side gets room for
+#' the widest label extending that way (a centred label counts half its
+#' width) plus a line of text above and below. Widths are estimated from the
+#' character count at bold weight, which is generous for most fonts.
+#' @param axes the axis data.frame built in plot.visx_coradar
+#' @param label_size the geom_text size (mm)
+#' @return a \code{ggplot2::margin()}, with the right margin (pt) also stored
+#'  as attribute \code{"right_pt"} (used to align a top-right legend)
+#' @noRd
+label_margins <- function(axes, label_size) {
+  char_pt <- label_size * ggplot2::.pt * 0.55       # approx. bold glyph width
+  line_pt <- label_size * ggplot2::.pt * 1.4
+  w <- nchar(axes$variable) * char_pt
+  side_w <- function(keep, frac) max(c(0, w[keep] * frac))
+  right <- max(side_w(axes$hjust == 0, 1), side_w(axes$hjust == 0.5, 0.5))
+  left  <- max(side_w(axes$hjust == 1, 1), side_w(axes$hjust == 0.5, 0.5))
+  top    <- if (any(axes$vjust == 0)) line_pt else 0
+  bottom <- if (any(axes$vjust == 1)) line_pt else 0
+  m <- ggplot2::margin(top + 5.5, right + 5.5, bottom + 5.5, left + 5.5, unit = "pt")
+  attr(m, "right_pt") <- right + 5.5
+  m
 }
 
 

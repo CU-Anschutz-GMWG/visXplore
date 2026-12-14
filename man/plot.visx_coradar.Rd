@@ -17,6 +17,7 @@
   probs = c(0.1, 0.9),
   label_size = 4,
   legend = TRUE,
+  legend_position = c("topright", "right", "left", "top", "bottom"),
   ...
 )
 }
@@ -70,6 +71,12 @@ the full min-to-max span of the M draws) or \code{"quantile"}}
 \item{label_size}{size of the axis labels (default 4)}
 
 \item{legend}{if TRUE, show the archetype legend when groups are present}
+
+\item{legend_position}{where to put the archetype legend:
+\code{"topright"} (default; above the radar, right-aligned, so long
+archetype labels never squeeze the radar or collide with axis labels), or
+any \code{ggplot2} legend position (\code{"right"}, \code{"left"},
+\code{"top"}, \code{"bottom"})}
 
 \item{...}{additional arguments (ignored)}
 }

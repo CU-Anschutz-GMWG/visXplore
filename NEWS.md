@@ -1,3 +1,16 @@
+# VisXplore (development version)
+
+## Co-radar layout
+- The archetype legend is now drawn in the top right by default, above the
+  radar and right-aligned, so long archetype labels no longer squeeze the
+  radar or collide with the axis labels (#5). The new `legend_position`
+  argument of `plot.visx_coradar()` restores `"right"` or picks any other
+  ggplot2 position
+- Axis labels now extend outward from the radar (left-aligned on the right
+  side, right-aligned on the left), and the plot margins are sized to the
+  longest label, so long variable names are no longer clipped at the figure
+  edge
+
 
 # VisXplore 2.4.0
 
