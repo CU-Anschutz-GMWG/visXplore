@@ -160,8 +160,8 @@ radar
 #> Normalization: minmax 
 #> 
 #> Axis positions (degrees):
-#>     age     DBP     WHR  weight     BMI   waist     HDL physact globrat     LDL 
-#>       0      44     109     142     150     157     201     233     303     312 
-#>     SBP 
-#>     346 
+#>     age     SBP     LDL globrat physact     HDL   waist     BMI  weight     WHR 
+#>       0      14      34      56     114     144     203     210     221     250 
+#>     DBP 
+#>     317 
 ```

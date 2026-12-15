@@ -20,7 +20,9 @@ plot(
   extent = c("range", "quantile"),
   probs = c(0.1, 0.9),
   label_size = 4,
+  rotate = 0,
   legend = TRUE,
+  legend_position = c("topright", "right", "left", "top", "bottom"),
   ...
 )
 ```
@@ -96,9 +98,30 @@ plot(
 
   size of the axis labels (default 4)
 
+- rotate:
+
+  rotation applied to every axis, in degrees counter-clockwise (default
+  `0`, the stored orientation), or `"auto"`. Rotating all axes by the
+  same angle keeps the correlation-based spacing between them – only the
+  orientation changes. `"auto"` picks the whole-degree rotation whose
+  labels stick out least past the sides of the radar, which tends to
+  move long labels toward the top and bottom; it helps most when width
+  is the constraint (narrow figures, a side legend). Check the result:
+  closely spaced axes near the top or bottom can get overlapping labels
+
 - legend:
 
   if TRUE, show the archetype legend when groups are present
+
+- legend_position:
+
+  where to put the archetype legend: `"topright"` (default; a band above
+  the radar, right-aligned, so long archetype labels never squeeze the
+  radar sideways or collide with axis labels; with 4 or more archetypes
+  the band uses two columns to keep it short), `"top"` or `"bottom"`
+  (centred bands, same column rule), or `"right"`/`"left"` (one column
+  beside the radar). On whichever side the legend sits, room is left
+  between it and the radar so axis labels never run into it
 
 - ...:
 

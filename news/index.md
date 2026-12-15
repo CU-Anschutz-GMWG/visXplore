@@ -1,5 +1,29 @@
 # Changelog
 
+## VisXplore (development version)
+
+### Co-radar layout
+
+- The archetype legend is now drawn in the top right by default: a band
+  above the radar, right-aligned, so long archetype labels no longer
+  squeeze the radar sideways or collide with the axis labels (#5). With
+  4 or more archetypes the band uses two columns to keep it short; with
+  2-3 it stays a single column. The new `legend_position` argument of
+  [`plot.visx_coradar()`](https://CU-Anschutz-GMWG.github.io/VisXplore/reference/plot.visx_coradar.md)
+  picks `"top"` or `"bottom"` bands or a `"right"`/`"left"` legend; on
+  whichever side the legend sits, room is left between it and the radar
+  so axis labels never run into it
+- New `rotate` argument to
+  [`plot.visx_coradar()`](https://CU-Anschutz-GMWG.github.io/VisXplore/reference/plot.visx_coradar.md):
+  turns every axis by the same angle (which keeps the correlation-based
+  spacing between axes), in degrees, or `"auto"` to pick the rotation
+  whose labels stick out least past the sides of the radar. Default `0`
+  keeps the stored orientation
+- Axis labels now extend outward from the radar (left-aligned on the
+  right side, right-aligned on the left), and the plot margins are sized
+  to the longest label, so long variable names are no longer clipped at
+  the figure edge
+
 ## VisXplore 2.4.0
 
 ### External correlation specifications
