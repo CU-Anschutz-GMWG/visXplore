@@ -545,7 +545,23 @@ print.visx_coradar <- function(x, ...) {
 #' @param probs two probabilities defining the envelope when
 #'  \code{extent = "quantile"} (default 10th and 90th percentiles)
 #' @param label_size size of the axis labels (default 4)
+#' @param rotate rotation applied to every axis, in degrees counter-clockwise
+#'  (default \code{0}, the stored orientation), or \code{"auto"}. Rotating all
+#'  axes by the same angle keeps the correlation-based spacing between them --
+#'  only the orientation changes. \code{"auto"} picks the whole-degree
+#'  rotation whose labels stick out least past the sides of the radar, which
+#'  tends to move long labels toward the top and bottom; it helps most when
+#'  width is the constraint (narrow figures, a side legend). Check the result:
+#'  closely spaced axes near the top or bottom can get overlapping labels
 #' @param legend if TRUE, show the archetype legend when groups are present
+#' @param legend_position where to put the archetype legend:
+#'  \code{"topright"} (default; a band above the radar, right-aligned, so
+#'  long archetype labels never squeeze the radar sideways or collide with
+#'  axis labels; with 4 or more archetypes the band uses two columns to keep
+#'  it short), \code{"top"} or \code{"bottom"} (centred bands, same column
+#'  rule), or \code{"right"}/\code{"left"} (one column beside the radar). On
+#'  whichever side the legend sits, room is left between it and the radar so
+#'  axis labels never run into it
 #' @param ... additional arguments (ignored)
 #'
 #' @return a ggplot object, invisibly
@@ -576,10 +592,15 @@ plot.visx_coradar <- function(x, sd_band = TRUE, band_width = 1,
                               imputed = NULL, imputed_rows = NULL,
                               extent = c("range", "quantile"),
                               probs = c(0.1, 0.9),
-                              label_size = 4, legend = TRUE, ...) {
+                              label_size = 4, rotate = 0, legend = TRUE,
+                              legend_position = c("topright", "right", "left",
+                                                  "top", "bottom"), ...) {
   extent <- match.arg(extent)
+  legend_position <- match.arg(legend_position)
   theta <- x$positions
   vars <- names(theta)
+  rot <- coradar_rotation(theta, rotate, label_size)
+  theta <- (theta + rot) %% (2 * pi)
   has_groups <- !is.null(x$groups)
   n_bands <- 10L
 
@@ -595,14 +616,15 @@ plot.visx_coradar <- function(x, sd_band = TRUE, band_width = 1,
   circles <- do.call(rbind, lapply(c(0.25, 0.5, 0.75, 1), function(r) {
     data.frame(id = r, x = r * cos(circ_theta), y = r * sin(circ_theta))
   }))
-  axes <- data.frame(
-    variable = vars,
-    xend = cos(theta), yend = sin(theta),
-    lx = 1.12 * cos(theta), ly = 1.12 * sin(theta),
-    emphasized = if (is.null(highlight)) TRUE else vars %in% highlight
-  )
+  # axis labels sit just outside the unit circle and extend outward from it:
+  # left-aligned on the right side, right-aligned on the left, centred near
+  # the vertical, so a long label never runs back across the radar
+  axes <- axis_frame(theta)
+  axes$emphasized <- if (is.null(highlight)) TRUE else vars %in% highlight
 
-  shape <- x$stats[order(x$stats$group, x$stats$pos), ]
+  shape <- x$stats
+  shape$pos <- (shape$pos + rot) %% (2 * pi)
+  shape <- shape[order(shape$group, shape$pos), ]
 
   p <- ggplot() +
     geom_path(data = circles, aes(x, y, group = id),
@@ -684,20 +706,154 @@ plot.visx_coradar <- function(x, sd_band = TRUE, band_width = 1,
   }
 
   legend_name <- if (!is.null(x$group_var)) x$group_var else "Archetype"
+  show_legend <- legend && has_groups
+  margins <- label_margins(axes, label_size)
+  m <- as.numeric(margins)                       # top, right, bottom, left (pt)
+  pad <- 5.5
+  n_groups <- if (has_groups) length(unique(x$stats$group)) else 0L
+  # The axis labels need room outside the panel. On the side where the legend
+  # sits, that room goes BETWEEN the panel and the legend (legend.box.spacing)
+  # so labels never run into it; elsewhere it goes in the plot margin
+  band <- show_legend && legend_position %in% c("topright", "top", "bottom")
+  layout <- if (!show_legend) {
+    list(margin = margins, theme = theme(legend.position = "none"))
+  } else if (legend_position %in% c("topright", "top")) {
+    th <- theme(legend.position = "top", legend.direction = "vertical",
+                legend.box.spacing = grid::unit(m[1], "pt"))
+    if (legend_position == "topright") {
+      # With coord_equal, ggplot2 aligns a top legend to the panel, but the
+      # axis labels live in the plot margin beyond it; a negative right box
+      # margin carries the legend over that margin so its right edge lines up
+      # with the right edge of the figure
+      th <- th + theme(legend.justification.top = "right",
+                       legend.box.margin = margin(0, -m[2], 0, 0, "pt"))
+    }
+    list(margin = margin(pad, m[2], m[3], m[4], "pt"), theme = th)
+  } else if (legend_position == "bottom") {
+    list(margin = margin(m[1], m[2], pad, m[4], "pt"),
+         theme = theme(legend.position = "bottom", legend.direction = "vertical",
+                       legend.box.spacing = grid::unit(m[3], "pt")))
+  } else if (legend_position == "right") {
+    list(margin = margin(m[1], pad, m[3], m[4], "pt"),
+         theme = theme(legend.position = "right",
+                       legend.box.spacing = grid::unit(m[2], "pt")))
+  } else {
+    list(margin = margin(m[1], m[2], m[3], pad, "pt"),
+         theme = theme(legend.position = "left",
+                       legend.box.spacing = grid::unit(m[4], "pt")))
+  }
+  # A legend band above or below the radar costs height, and the radar is
+  # usually height-limited, so with 4+ archetypes the band uses two columns
+  # (half the height); with 2-3 a single column is already short
+  legend_cols <- if (band && n_groups >= 4) 2L else 1L
   p <- p +
     geom_text(data = axes,
               aes(x = lx, y = ly, label = variable),
+              hjust = axes$hjust, vjust = axes$vjust,
               color = ifelse(axes$emphasized, "black", "grey70"),
               fontface = ifelse(axes$emphasized, "bold", "plain"),
               size = label_size) +
+    # keep the label anchors inside the panel
+    geom_blank(data = axes, aes(x = lx, y = ly)) +
     scale_color_discrete(name = legend_name) +
     scale_fill_discrete(name = legend_name) +
     coord_equal(clip = "off") +
     theme_void() +
-    theme(legend.position = if (legend && has_groups) "right" else "none")
+    theme(plot.margin = layout$margin) +
+    layout$theme +
+    guides(color = guide_legend(ncol = legend_cols),
+           fill = guide_legend(ncol = legend_cols))
 
   print(p)
   invisible(p)
+}
+
+
+#' Axis spokes and label anchors for a set of axis angles
+#'
+#' Labels sit just outside the unit circle and extend outward from it:
+#' left-aligned on the right side, right-aligned on the left, centred near the
+#' vertical, so a long label never runs back across the radar.
+#' @param theta named vector of axis angles (radians)
+#' @return data.frame with variable, xend, yend, lx, ly, hjust, vjust
+#' @noRd
+axis_frame <- function(theta) {
+  data.frame(
+    variable = names(theta),
+    xend = cos(theta), yend = sin(theta),
+    lx = 1.08 * cos(theta), ly = 1.08 * sin(theta),
+    hjust = ifelse(cos(theta) > 0.2, 0, ifelse(cos(theta) < -0.2, 1, 0.5)),
+    vjust = ifelse(sin(theta) > 0.2, 0, ifelse(sin(theta) < -0.2, 1, 0.5))
+  )
+}
+
+#' Rotation (radians) applied to all axes of a co-radar plot
+#'
+#' A common rotation preserves every between-axis angle, so it changes only
+#' the orientation. With \code{rotate = "auto"}, every whole degree is tried
+#' and the one whose labels stick out least past the left and right edges of
+#' the radar wins (side room is what costs width). A label's overhang is its
+#' estimated width beyond the panel edge, so steep labels near the top and
+#' bottom need little room; this needs a radius in points, for which a
+#' nominal 120 pt (a radar about 3.3 in across) is used. Ties, within half a
+#' point, go to the rotation closest to 0.
+#' @param theta stored axis angles (radians)
+#' @param rotate degrees, or "auto"
+#' @param label_size geom_text size (mm), for the label-width estimate
+#' @noRd
+coradar_rotation <- function(theta, rotate, label_size) {
+  if (is.numeric(rotate)) {
+    if (length(rotate) != 1 || !is.finite(rotate)) {
+      stop("rotate must be a single number of degrees or \"auto\"")
+    }
+    return(rotate * pi / 180)
+  }
+  if (!identical(rotate, "auto")) {
+    stop("rotate must be a single number of degrees or \"auto\"")
+  }
+  if (length(theta) < 2) return(0)
+  w <- nchar(names(theta)) * label_size * ggplot2::.pt * 0.55
+  radius <- 120
+  side <- function(g) {
+    ax <- axis_frame((theta + g) %% (2 * pi))
+    reach <- ax$lx * radius + ifelse(ax$hjust == 0.5, w / 2, w)
+    reach_l <- -ax$lx * radius + ifelse(ax$hjust == 0.5, w / 2, w)
+    edge <- 1.13 * radius
+    max(0, reach[ax$hjust != 1] - edge) + max(0, reach_l[ax$hjust != 0] - edge)
+  }
+  grid <- (0:359) * pi / 180
+  room <- vapply(grid, side, numeric(1))
+  ok <- which(room <= min(room) + 0.5)
+  dist0 <- pmin(grid[ok], 2 * pi - grid[ok])
+  grid[ok][which.min(dist0)]
+}
+
+
+#' Plot margins that make room for the axis labels
+#'
+#' Labels are drawn outside the panel (\code{clip = "off"}), so without a
+#' margin long labels run off the edge of the figure. Each side gets room for
+#' the widest label extending that way (a centred label counts half its
+#' width) plus a line of text above and below. Widths are estimated from the
+#' character count at bold weight, which is generous for most fonts.
+#' @param axes the axis data.frame built in plot.visx_coradar
+#' @param label_size the geom_text size (mm)
+#' @return a \code{ggplot2::margin()}, with the right margin (pt) also stored
+#'  as attribute \code{"right_pt"} (used to align a top-right legend)
+#' @noRd
+label_margins <- function(axes, label_size) {
+  char_pt <- label_size * ggplot2::.pt * 0.55       # approx. bold glyph width
+  line_pt <- label_size * ggplot2::.pt * 1.4
+  w <- nchar(axes$variable) * char_pt
+  side_w <- function(keep, frac) max(c(0, w[keep] * frac))
+  right <- max(side_w(axes$hjust == 0, 1), side_w(axes$hjust == 0.5, 0.5))
+  left  <- max(side_w(axes$hjust == 1, 1), side_w(axes$hjust == 0.5, 0.5))
+  top    <- if (any(axes$vjust == 0)) line_pt else 0
+  bottom <- if (any(axes$vjust == 1)) line_pt else 0
+  m <- ggplot2::margin(top + 5.5, right + 5.5, bottom + 5.5, left + 5.5, unit = "pt")
+  attr(m, "right_pt") <- right + 5.5
+  attr(m, "left_pt") <- left + 5.5
+  m
 }
 
 

@@ -240,6 +240,96 @@ test_that("plot.visx_coradar highlight validates variable names", {
   expect_error(plot(cr, highlight = "nope"), "not on the plot")
 })
 
+test_that("the archetype legend defaults to the top right", {
+  cr <- coradar(mtcars, vars = c("mpg", "disp", "hp", "wt"), groups = "am")
+  p <- plot(cr)
+  expect_identical(p$theme$legend.position, "top")
+  expect_identical(p$theme$legend.justification.top, "right")
+  expect_no_error(ggplot2::ggplotGrob(p))
+  expect_identical(plot(cr, legend_position = "right")$theme$legend.position, "right")
+  expect_identical(plot(cr, legend = FALSE)$theme$legend.position, "none")
+  expect_error(plot(cr, legend_position = "middle"))
+  # no groups -> no legend, whatever the position
+  cr1 <- coradar(mtcars, vars = c("mpg", "disp", "hp", "wt"))
+  expect_identical(plot(cr1)$theme$legend.position, "none")
+})
+
+test_that("a legend band uses two columns only with 4 or more archetypes", {
+  vars <- c("mpg", "disp", "hp", "wt", "qsec")
+  set.seed(1)
+  cr4 <- coradar(mtcars, vars = vars, groups = 4)
+  cr3 <- coradar(mtcars, vars = vars, groups = 3)
+  cr2 <- coradar(mtcars, vars = vars, groups = "am")
+  ncol_of <- function(p) p$guides$guides$colour$params$ncol
+  expect_identical(ncol_of(plot(cr4)), 2L)
+  expect_identical(ncol_of(plot(cr3)), 1L)
+  expect_identical(ncol_of(plot(cr2)), 1L)
+  expect_identical(ncol_of(plot(cr4, legend_position = "right")), 1L)
+  # survives a user replacing the colour/fill scales
+  p <- plot(cr4) + ggplot2::scale_colour_discrete(labels = toupper) +
+    ggplot2::scale_fill_discrete(labels = toupper)
+  expect_identical(ncol_of(p), 2L)
+  expect_no_error(ggplot2::ggplotGrob(p))
+})
+
+test_that("label room sits between the radar and a side legend", {
+  df <- data.frame(`a very long variable name indeed` = mtcars$mpg,
+                   b = mtcars$disp, c = mtcars$hp, d = mtcars$wt,
+                   check.names = FALSE)
+  cr <- coradar(df, groups = factor(mtcars$am))
+  for (pos in c("right", "left", "top", "bottom")) {
+    expect_no_error(ggplot2::ggplotGrob(plot(cr, legend_position = pos)))
+  }
+  r <- plot(cr, legend_position = "right")
+  expect_equal(as.numeric(r$theme$plot.margin)[2], 5.5)
+  expect_gt(as.numeric(r$theme$legend.box.spacing), 5.5)
+})
+
+test_that("rotate turns every axis by the same angle", {
+  cr <- coradar(mtcars, vars = c("mpg", "disp", "hp", "wt", "qsec"))
+  label_xy <- function(p) {
+    b <- ggplot2::ggplot_build(p)
+    txt <- b$data[[which(vapply(b$data, \(l) "label" %in% names(l), logical(1)))[1]]]
+    setNames(atan2(txt$y, txt$x), txt$label)
+  }
+  a0  <- label_xy(plot(cr))
+  a30 <- label_xy(plot(cr, rotate = 30))
+  d <- (a30[names(a0)] - a0) %% (2 * pi)
+  expect_equal(unname(d), rep(30 * pi / 180, length(d)), tolerance = 1e-8)
+  # the default leaves the stored orientation alone
+  expect_equal(unname(a0), unname(atan2(sin(cr$positions), cos(cr$positions))),
+               tolerance = 1e-8)
+  expect_no_error(ggplot2::ggplotGrob(plot(cr, rotate = "auto", rounded = TRUE)))
+  expect_error(plot(cr, rotate = "sideways"), "rotate")
+  expect_error(plot(cr, rotate = c(1, 2)), "rotate")
+})
+
+test_that("auto rotation moves long labels away from the sides", {
+  df <- data.frame(`a very very long variable name` = mtcars$mpg,
+                   b = mtcars$disp, c = mtcars$hp, d = mtcars$wt, e = mtcars$qsec,
+                   check.names = FALSE)
+  cr <- coradar(df)
+  rot <- coradar_rotation(cr$positions, "auto", 4)
+  long <- (cr$positions[1] + rot) %% (2 * pi)
+  expect_gt(abs(sin(long)), 0.7)   # the long label ends up near top or bottom
+})
+
+test_that("plot margins make room for long axis labels", {
+  df <- data.frame(`a very long variable name indeed` = mtcars$mpg,
+                   b = mtcars$disp, c = mtcars$hp, d = mtcars$wt,
+                   check.names = FALSE)
+  short <- coradar(mtcars, vars = c("mpg", "disp", "hp", "wt"))
+  long  <- coradar(df)
+  m_short <- as.numeric(plot(short)$theme$plot.margin)
+  m_long  <- as.numeric(plot(long)$theme$plot.margin)
+  expect_gt(sum(m_long), sum(m_short))
+  # labels extend outward: left-aligned on the right side, right-aligned on the left
+  built <- ggplot2::ggplot_build(plot(long))
+  txt <- built$data[[which(vapply(built$data, \(l) "label" %in% names(l), logical(1)))[1]]]
+  expect_true(all(txt$hjust[txt$x > 0.3] == 0))
+  expect_true(all(txt$hjust[txt$x < -0.3] == 1))
+})
+
 test_that("plots build without errors", {
   cr <- coradar(mtcars, vars = c("mpg", "disp", "hp", "wt"), groups = "am")
   expect_no_error(ggplot2::ggplot_build(plot(cr, individuals = 1)))
